@@ -1,0 +1,1335 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#07090b" />
+    <title>Terminal Access — TOP SECRET</title>
+    <style>
+      :root {
+        --bg: #07090b;
+        --panel: #0b0f12;
+        --panel2: #0a0d10;
+        --text: #e8eef2;
+        --muted: #9aa7b2;
+
+        --neon: #39ff14; /* terminal green */
+        --purple: #7c3aed;
+        --blue: #2563eb;
+        --pine: #0b3b2e;
+        --lav: #d6c7ff;
+
+        --danger: #ff3b3b;
+        --ok: #47ff9b;
+
+        --shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+        --radius: 18px;
+        --radius-sm: 12px;
+        --ring:
+          0 0 0 1px rgba(255, 255, 255, 0.06),
+          0 0 0 6px rgba(124, 58, 237, 0.12);
+
+        --maxw: 520px;
+        --pad: 18px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          Arial,
+          "Noto Sans",
+          "Helvetica Neue",
+          sans-serif;
+        color: var(--text);
+        background: var(--bg);
+        overflow: hidden;
+      }
+
+      /* Matrix canvas sits behind everything */
+      #matrix {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 0;
+        background:
+          radial-gradient(
+            1200px 700px at 30% 30%,
+            rgba(57, 255, 20, 0.1),
+            transparent 65%
+          ),
+          radial-gradient(
+            1200px 700px at 70% 70%,
+            rgba(37, 99, 235, 0.08),
+            transparent 70%
+          ),
+          linear-gradient(180deg, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.95));
+      }
+
+      /* Subtle overlay for contrast */
+      .vignette {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        background:
+          radial-gradient(
+            1200px 800px at 50% 35%,
+            rgba(0, 0, 0, 0.2),
+            rgba(0, 0, 0, 0.78) 65%,
+            rgba(0, 0, 0, 0.92) 100%
+          ),
+          linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.55));
+      }
+
+      #app {
+        position: relative;
+        height: 100%;
+        z-index: 2;
+      }
+
+      /* Screens */
+      .screen {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: max(16px, env(safe-area-inset-top)) 16px
+          max(18px, env(safe-area-inset-bottom));
+        opacity: 0;
+        transform: translateY(14px);
+        pointer-events: none;
+        transition:
+          opacity 0.35s ease,
+          transform 0.35s ease;
+        will-change: opacity, transform;
+      }
+      .screen.active {
+        opacity: 1;
+        transform: translateY(0);
+        pointer-events: auto;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .screen {
+          transition: none;
+          transform: none;
+        }
+      }
+
+      .wrap {
+        width: min(var(--maxw), 100%);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      /* Shared card styles */
+      .card {
+        background: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.06),
+          rgba(255, 255, 255, 0.03)
+        );
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+      }
+
+      .card-inner {
+        padding: var(--pad);
+      }
+
+      .headerline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .title {
+        font-size: 16px;
+        letter-spacing: 0.4px;
+        color: var(--muted);
+        margin: 0;
+      }
+      .badge {
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+        font-size: 12px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: rgba(255, 255, 255, 0.82);
+        background: rgba(0, 0, 0, 0.35);
+      }
+
+      .actions {
+        display: flex;
+        gap: 10px;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+      }
+
+      button {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(0, 0, 0, 0.35);
+        color: var(--text);
+        padding: 12px 14px;
+        border-radius: 14px;
+        font-weight: 650;
+        letter-spacing: 0.2px;
+        cursor: pointer;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+        transition:
+          transform 0.12s ease,
+          border-color 0.12s ease,
+          box-shadow 0.12s ease;
+        touch-action: manipulation;
+        user-select: none;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button:focus-visible {
+        outline: none;
+        box-shadow: var(--shadow), var(--ring);
+      }
+      .btn-primary {
+        border-color: rgba(124, 58, 237, 0.35);
+        background: linear-gradient(
+          180deg,
+          rgba(124, 58, 237, 0.25),
+          rgba(37, 99, 235, 0.18)
+        );
+      }
+      .btn-ghost {
+        background: rgba(0, 0, 0, 0.25);
+      }
+
+      /* ========== SCREEN A: Terminal ========== */
+      .terminal-shell {
+        border-radius: var(--radius);
+        border: 1px solid rgba(57, 255, 20, 0.18);
+        background: linear-gradient(
+          180deg,
+          rgba(0, 0, 0, 0.65),
+          rgba(0, 0, 0, 0.4)
+        );
+        box-shadow:
+          0 24px 80px rgba(0, 0, 0, 0.65),
+          0 0 0 1px rgba(57, 255, 20, 0.07);
+        overflow: hidden;
+      }
+      .terminal-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        border-bottom: 1px solid rgba(57, 255, 20, 0.14);
+        background: rgba(0, 0, 0, 0.55);
+      }
+      .dots {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 99px;
+        opacity: 0.9;
+      }
+      .dot.r {
+        background: #ff5f56;
+      }
+      .dot.y {
+        background: #ffbd2e;
+      }
+      .dot.g {
+        background: #27c93f;
+      }
+      .term-name {
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+        font-size: 12px;
+        color: rgba(57, 255, 20, 0.85);
+        letter-spacing: 0.35px;
+      }
+
+      .terminal-body {
+        padding: 14px 14px 12px;
+      }
+      .terminal-log {
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+        font-size: 13px;
+        line-height: 1.45;
+        color: rgba(57, 255, 20, 0.88);
+        min-height: 200px;
+        max-height: 46vh;
+        overflow: auto;
+        padding: 12px;
+        border-radius: var(--radius-sm);
+        border: 1px solid rgba(57, 255, 20, 0.16);
+        background: rgba(0, 0, 0, 0.5);
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+        scroll-behavior: smooth;
+      }
+      .logline {
+        opacity: 0.92;
+      }
+      .logline.muted {
+        color: rgba(57, 255, 20, 0.55);
+      }
+      .logline.bad {
+        color: rgba(255, 59, 59, 0.92);
+      }
+      .logline.good {
+        color: rgba(71, 255, 155, 0.92);
+      }
+
+      .input-row {
+        display: flex;
+        gap: 10px;
+        margin-top: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .codewrap {
+        flex: 1 1 220px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 12px;
+        border-radius: 14px;
+        border: 1px solid rgba(57, 255, 20, 0.18);
+        background: rgba(0, 0, 0, 0.45);
+      }
+      .prompt {
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+        color: rgba(57, 255, 20, 0.95);
+        font-weight: 800;
+        letter-spacing: 0.4px;
+        font-size: 13px;
+        user-select: none;
+      }
+      input[type="text"] {
+        flex: 1;
+        min-width: 140px;
+        background: transparent;
+        border: none;
+        outline: none;
+        color: rgba(57, 255, 20, 0.92);
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+        font-size: 14px;
+        letter-spacing: 0.9px;
+        text-transform: uppercase;
+      }
+      input::placeholder {
+        color: rgba(57, 255, 20, 0.35);
+        text-transform: none;
+        letter-spacing: 0.2px;
+      }
+      .hint {
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.55);
+        margin: 0;
+      }
+
+      /* ========== SCREEN B: Dossier ========== */
+      .dossier {
+        position: relative;
+        background:
+          radial-gradient(
+            900px 420px at 30% 20%,
+            rgba(57, 255, 20, 0.06),
+            transparent 65%
+          ),
+          radial-gradient(
+            800px 520px at 75% 70%,
+            rgba(124, 58, 237, 0.1),
+            transparent 68%
+          ),
+          linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.06),
+            rgba(255, 255, 255, 0.03)
+          );
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      .stamp {
+        position: absolute;
+        top: 14px;
+        right: 14px;
+        padding: 10px 14px;
+        border: 3px solid rgba(255, 59, 59, 0.95);
+        color: rgba(255, 59, 59, 0.95);
+        font-weight: 900;
+        letter-spacing: 2px;
+        border-radius: 10px;
+        transform: rotate(10deg);
+        text-transform: uppercase;
+        background: rgba(0, 0, 0, 0.2);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+        user-select: none;
+      }
+      .dossier-grid {
+        display: grid;
+        grid-template-columns: 110px 1fr;
+        gap: 14px;
+        align-items: start;
+        margin-top: 26px;
+      }
+      @media (min-width: 560px) {
+        .dossier-grid {
+          grid-template-columns: 140px 1fr;
+        }
+      }
+      .photo {
+        position: relative;
+        width: 110px;
+        height: 140px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background:
+          radial-gradient(
+            60px 60px at 50% 35%,
+            rgba(255, 255, 255, 0.14),
+            rgba(255, 255, 255, 0.04) 60%,
+            transparent 61%
+          ),
+          radial-gradient(
+            140px 120px at 55% 70%,
+            rgba(124, 58, 237, 0.18),
+            transparent 62%
+          ),
+          linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.06),
+            rgba(0, 0, 0, 0.35)
+          );
+        overflow: hidden;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+      }
+      .photo::before {
+        content: "";
+        position: absolute;
+        inset: -20px;
+        background:
+          radial-gradient(
+            110px 140px at 50% 55%,
+            rgba(0, 0, 0, 0.75),
+            rgba(0, 0, 0, 0.25) 58%,
+            transparent 60%
+          ),
+          radial-gradient(
+            90px 80px at 50% 35%,
+            rgba(0, 0, 0, 0.55),
+            transparent 65%
+          );
+        filter: blur(10px);
+        opacity: 0.9;
+        transform: translateZ(0);
+      }
+      .photo span {
+        position: absolute;
+        bottom: 10px;
+        left: 10px;
+        right: 10px;
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+        font-size: 11px;
+        padding: 6px 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(0, 0, 0, 0.45);
+        color: rgba(255, 255, 255, 0.8);
+        text-align: center;
+        letter-spacing: 0.3px;
+      }
+
+      dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      .field {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(0, 0, 0, 0.24);
+      }
+      .field dt {
+        margin: 0;
+        color: rgba(255, 255, 255, 0.68);
+        font-size: 12px;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+      }
+      .field dd {
+        margin: 0;
+        color: rgba(255, 255, 255, 0.92);
+        font-weight: 700;
+        text-align: right;
+      }
+      .nodata {
+        color: rgba(255, 59, 59, 0.92) !important;
+        font-weight: 900 !important;
+        letter-spacing: 0.3px;
+      }
+
+      .chips {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+      .chip {
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+        font-size: 11px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(0, 0, 0, 0.28);
+        color: rgba(255, 255, 255, 0.75);
+      }
+
+      /* ========== SCREEN C: Valentine ========== */
+      .valentine-bg {
+        background:
+          radial-gradient(
+            900px 520px at 30% 25%,
+            rgba(124, 58, 237, 0.18),
+            transparent 62%
+          ),
+          radial-gradient(
+            900px 520px at 70% 70%,
+            rgba(37, 99, 235, 0.16),
+            transparent 64%
+          ),
+          radial-gradient(
+            900px 520px at 60% 30%,
+            rgba(11, 59, 46, 0.22),
+            transparent 68%
+          ),
+          linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.06),
+            rgba(255, 255, 255, 0.03)
+          );
+        border: 1px solid rgba(214, 199, 255, 0.18);
+      }
+
+      .val-title {
+        margin: 0;
+        font-size: 18px;
+        letter-spacing: 0.2px;
+        color: var(--lav);
+        font-weight: 900;
+      }
+      .val-text {
+        margin: 10px 0 0;
+        color: rgba(255, 255, 255, 0.9);
+        line-height: 1.5;
+        font-size: 14px;
+      }
+      .accent {
+        color: var(--lav);
+        font-weight: 900;
+      }
+
+      .codeblock {
+        margin-top: 14px;
+        border-radius: 14px;
+        border: 1px solid rgba(214, 199, 255, 0.16);
+        background: linear-gradient(
+          180deg,
+          rgba(0, 0, 0, 0.45),
+          rgba(0, 0, 0, 0.25)
+        );
+        padding: 12px 12px;
+        overflow: auto;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+      }
+      pre {
+        margin: 0;
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+          monospace;
+        color: rgba(214, 199, 255, 0.9);
+        font-size: 12px;
+        line-height: 1.45;
+        white-space: pre;
+      }
+      .codehint {
+        margin: 10px 0 0;
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.6);
+      }
+
+      /* Toast */
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: max(18px, env(safe-area-inset-bottom));
+        transform: translateX(-50%) translateY(10px);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 5;
+        transition:
+          opacity 0.2s ease,
+          transform 0.2s ease;
+      }
+      .toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .toast {
+          transition: none;
+        }
+      }
+      .toast > div {
+        max-width: min(520px, calc(100vw - 28px));
+        padding: 10px 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(0, 0, 0, 0.72);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        color: rgba(255, 255, 255, 0.92);
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+        font-size: 13px;
+        letter-spacing: 0.2px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .toast .pill {
+        width: 10px;
+        height: 10px;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.35);
+        flex: none;
+      }
+      .toast.ok .pill {
+        background: rgba(71, 255, 155, 0.9);
+      }
+      .toast.bad .pill {
+        background: rgba(255, 59, 59, 0.9);
+      }
+
+      /* Small footer note */
+      .fineprint {
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.55);
+        margin: 0;
+        text-align: center;
+      }
+
+      /* Reduce canvas work on lower-end devices by limiting visual intensity */
+      .matrix-dim #matrix {
+        filter: saturate(0.65) brightness(0.85);
+      }
+
+      /* Screen-specific hints */
+      .screenB-bg,
+      .screenC-bg {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background:
+          radial-gradient(
+            900px 520px at 30% 25%,
+            rgba(124, 58, 237, 0.1),
+            transparent 65%
+          ),
+          radial-gradient(
+            900px 520px at 70% 70%,
+            rgba(37, 99, 235, 0.08),
+            transparent 66%
+          ),
+          radial-gradient(
+            900px 520px at 60% 30%,
+            rgba(11, 59, 46, 0.12),
+            transparent 70%
+          ),
+          linear-gradient(180deg, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.55));
+        opacity: 0.9;
+      }
+    </style>
+  </head>
+
+  <body class="matrix-dim">
+    <canvas id="matrix" aria-hidden="true"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <div id="app">
+      <!-- SCREEN A -->
+      <section
+        class="screen active"
+        id="screen-terminal"
+        data-screen="terminal"
+        aria-label="Terminal Access"
+      >
+        <div class="wrap">
+          <div class="terminal-shell">
+            <div class="terminal-topbar">
+              <div class="dots" aria-hidden="true">
+                <span class="dot r"></span><span class="dot y"></span
+                ><span class="dot g"></span>
+              </div>
+              <div class="term-name">TERMINAL ACCESS · SECURE CHANNEL</div>
+            </div>
+
+            <div class="terminal-body">
+              <div class="headerline">
+                <p class="title">Введіть код доступу</p>
+                <span class="badge">AUTH v1.0</span>
+              </div>
+
+              <div
+                class="terminal-log"
+                id="terminalLog"
+                role="log"
+                aria-live="polite"
+                aria-relevant="additions text"
+              ></div>
+
+              <div class="input-row">
+                <div class="codewrap">
+                  <span class="prompt">CODE&gt;</span>
+                  <input
+                    id="codeInput"
+                    type="text"
+                    placeholder="SOFIA / TOPSECRET / VALENTINE"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    inputmode="text"
+                    aria-label="Поле введення коду"
+                  />
+                </div>
+                <button id="enterBtn" class="btn-primary" type="button">
+                  ENTER
+                </button>
+              </div>
+
+              <p class="hint">Підказка: це не пароль від Wi-Fi. (І добре 😄)</p>
+            </div>
+          </div>
+
+          <p class="fineprint">
+            Працює без інтернету, без CDN і без зайвих питань.
+          </p>
+        </div>
+      </section>
+
+      <!-- SCREEN B -->
+      <section
+        class="screen"
+        id="screen-dossier"
+        data-screen="dossier"
+        aria-label="Top Secret Dossier"
+      >
+        <div class="screenB-bg" aria-hidden="true"></div>
+        <div class="wrap">
+          <div class="card dossier">
+            <div class="stamp" aria-hidden="true">TOP SECRET</div>
+            <div class="card-inner">
+              <div class="headerline">
+                <p class="title">TOP SECRET DOSSIER</p>
+                <span class="badge" id="caseBadge">CASE-ID: —</span>
+              </div>
+
+              <div class="dossier-grid">
+                <div class="photo" aria-label="Анонімізоване фото">
+                  <span>ANONYMIZED</span>
+                </div>
+
+                <div>
+                  <dl id="dossierFields">
+                    <!-- filled by JS -->
+                  </dl>
+
+                  <div class="chips" id="chips">
+                    <!-- filled by JS -->
+                  </div>
+                </div>
+              </div>
+
+              <div style="height: 12px"></div>
+
+              <div class="actions">
+                <button id="backToTerminalBtn" class="btn-ghost" type="button">
+                  ← BACK
+                </button>
+                <button
+                  id="nextToValentineBtn"
+                  class="btn-primary"
+                  type="button"
+                >
+                  NEXT →
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p class="fineprint">
+            OSINT-пародія: дані “підтверджені” одним дуже авторитетним джерелом
+            — інтуїцією.
+          </p>
+        </div>
+      </section>
+
+      <!-- SCREEN C -->
+      <section
+        class="screen"
+        id="screen-valentine"
+        data-screen="valentine"
+        aria-label="Valentine Payload"
+      >
+        <div class="screenC-bg" aria-hidden="true"></div>
+        <div class="wrap">
+          <div class="card valentine-bg">
+            <div class="card-inner">
+              <div class="headerline">
+                <p class="title">Valentine Payload</p>
+                <span class="badge">PAYLOAD: SAFE</span>
+              </div>
+
+              <h2 class="val-title" id="valTitle">—</h2>
+              <p class="val-text" id="valText">—</p>
+
+              <div class="codeblock" aria-label="valentine.patch code block">
+                <pre id="valPatch"></pre>
+              </div>
+
+              <p class="codehint">
+                Формат:
+                <span class="accent">valentine.patch</span> (застосовувати з
+                посмішкою).
+              </p>
+
+              <div style="height: 10px"></div>
+
+              <div class="actions">
+                <button id="backToDossierBtn" class="btn-ghost" type="button">
+                  ← BACK
+                </button>
+                <button id="copyBtn" class="btn-primary" type="button">
+                  COPY TEXT
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p class="fineprint">
+            Якщо натиснеш “Copy” — текст полетить у буфер обміну. Без стеження.
+            Обіцяю.
+          </p>
+        </div>
+      </section>
+    </div>
+
+    <!-- Toast -->
+    <div
+      class="toast"
+      id="toast"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <div>
+        <span class="pill" aria-hidden="true"></span
+        ><span id="toastText">—</span>
+      </div>
+    </div>
+
+    <script>
+      /* =========================
+      EASY-TO-EDIT CONFIG
+    ========================== */
+      const CONFIG = {
+        name: "Софія",
+        faculty: "Фізичний факультет",
+        major: "Кібербезпека",
+        validCodes: ["SOFIA", "TOPSECRET", "VALENTINE"],
+        dossierSkillLine:
+          "Skill: Голосові від неї — як комета: рідко, але всі пам'ятаються 👀",
+        valentineMessage: [
+          "Софія, з Днем Валентина 💜",
+          "Загадковість прикрашає канешно, але розмова за кавою ще більше😜)",
+        ].join("\n"),
+        // копіюється саме цей текст
+        copyText: [
+          "Софія, з Днем Валентина 💜",
+          "Загадковість прикрашає канешно, але розмова за кавою ще більше😜)",
+        ].join("\n"),
+        patch: [
+          "/* valentine.patch */",
+          '+ grant_access(user: "SOFIA")',
+          "+ set_theme(accent: [PURPLE, BLUE, PINE, LAVENDER])",
+          '+ enable_mode("GOOD_VIBES")',
+          '- disable_mode("DRAMA")',
+          "commit: 14-Feb",
+        ].join("\n"),
+      };
+
+      /* =========================
+      UTILITIES
+    ========================== */
+      const $ = (sel, root = document) => root.querySelector(sel);
+      const prefersReducedMotion =
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      function makeCaseId() {
+        // short, deterministic-looking id without crypto libs
+        const a = Math.random().toString(16).slice(2, 6).toUpperCase();
+        const b = Math.random().toString(16).slice(2, 6).toUpperCase();
+        return `UA-${a}-${b}`;
+      }
+
+      /* =========================
+      TOAST
+    ========================== */
+      let toastTimer = null;
+      function showToast(text, type = "") {
+        const toast = $("#toast");
+        const toastText = $("#toastText");
+        toastText.textContent = text;
+        toast.classList.remove("ok", "bad", "show");
+        if (type) toast.classList.add(type);
+        // next frame for reliable transition
+        requestAnimationFrame(() => toast.classList.add("show"));
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 2200);
+      }
+
+      /* =========================
+      SCREEN NAVIGATION
+    ========================== */
+      const screens = {
+        terminal: $("#screen-terminal"),
+        dossier: $("#screen-dossier"),
+        valentine: $("#screen-valentine"),
+      };
+      let activeScreen = "terminal";
+
+      function setActive(screenName) {
+        if (!screens[screenName]) return;
+
+        Object.entries(screens).forEach(([name, el]) => {
+          el.classList.toggle("active", name === screenName);
+        });
+
+        activeScreen = screenName;
+
+        // canvas performance: run matrix only on terminal unless reduced motion
+        if (!prefersReducedMotion) {
+          if (screenName === "terminal") matrix.start();
+          else matrix.stop(true);
+        } else {
+          matrix.stop(true);
+        }
+
+        // focus management
+        if (screenName === "terminal") {
+          setTimeout(() => $("#codeInput").focus({ preventScroll: true }), 60);
+        } else if (screenName === "dossier") {
+          setTimeout(
+            () => $("#nextToValentineBtn").focus({ preventScroll: true }),
+            60,
+          );
+        } else if (screenName === "valentine") {
+          setTimeout(() => $("#copyBtn").focus({ preventScroll: true }), 60);
+        }
+      }
+
+      /* =========================
+      TERMINAL LOG
+    ========================== */
+      const logEl = $("#terminalLog");
+      function logLine(text, cls = "") {
+        const div = document.createElement("div");
+        div.className = `logline${cls ? " " + cls : ""}`;
+        div.textContent = text;
+        logEl.appendChild(div);
+        // keep it snappy and readable
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      function bootTerminal() {
+        logEl.innerHTML = "";
+        const t = new Date();
+        const hh = String(t.getHours()).padStart(2, "0");
+        const mm = String(t.getMinutes()).padStart(2, "0");
+        logLine(`[${hh}:${mm}] INIT: secure session established`, "muted");
+        logLine(
+          `SYSTEM: введіть код доступу для перегляду матеріалів`,
+          "muted",
+        );
+        logLine(
+          `NOTE: допускаються коди: SOFIA / TOPSECRET / VALENTINE`,
+          "muted",
+        );
+      }
+
+      /* =========================
+      MATRIX CANVAS (optimized)
+    ========================== */
+      class MatrixRain {
+        constructor(canvas) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext("2d", { alpha: true });
+          this.running = false;
+          this.raf = 0;
+
+          this.dpr = 1;
+          this.w = 0;
+          this.h = 0;
+
+          this.fontSize = 14; // reasonable on mobile
+          this.columns = 0;
+          this.drops = [];
+          this.last = 0;
+
+          this.chars =
+            "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ#$%*+-";
+          this.fade = 0.08; // trail strength
+          this.speed = 1; // base speed
+          this._onResize = () => this.resize();
+        }
+
+        resize() {
+          const rect = this.canvas.getBoundingClientRect();
+          const rawDpr = window.devicePixelRatio || 1;
+          this.dpr = Math.min(rawDpr, 2); // limit DPR for mobile perf
+          this.w = Math.floor(rect.width * this.dpr);
+          this.h = Math.floor(rect.height * this.dpr);
+          this.canvas.width = this.w;
+          this.canvas.height = this.h;
+
+          // font size scales with dpr so visual size stays consistent
+          const fs = Math.round(this.fontSize * this.dpr);
+          this.ctx.font = `${fs}px ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace`;
+          this.ctx.textBaseline = "top";
+
+          this.columns = Math.max(1, Math.floor(this.w / (fs * 0.62)));
+          this.drops = new Array(this.columns)
+            .fill(0)
+            .map(() => Math.floor(Math.random() * (this.h / fs)));
+
+          // draw a quick clear
+          this.ctx.fillStyle = "rgba(0,0,0,1)";
+          this.ctx.fillRect(0, 0, this.w, this.h);
+        }
+
+        start() {
+          if (this.running) return;
+          this.running = true;
+          this.last = performance.now();
+          window.addEventListener("resize", this._onResize, { passive: true });
+          this.resize();
+          this.loop();
+        }
+
+        stop(drawStatic = false) {
+          if (!this.running && !drawStatic) return;
+          this.running = false;
+          cancelAnimationFrame(this.raf);
+          window.removeEventListener("resize", this._onResize);
+          if (drawStatic) {
+            // faint static frame to keep vibe without animation
+            this.resize();
+            this.drawFrame(16, true);
+          }
+        }
+
+        randomChar() {
+          return this.chars[Math.floor(Math.random() * this.chars.length)];
+        }
+
+        loop = () => {
+          if (!this.running) return;
+          const now = performance.now();
+          const dt = Math.min(48, now - this.last);
+          this.last = now;
+
+          // throttle a bit on mobile (aim ~50fps)
+          this.drawFrame(dt, false);
+
+          this.raf = requestAnimationFrame(this.loop);
+        };
+
+        drawFrame(dt, staticOnly) {
+          const ctx = this.ctx;
+
+          // trailing fade
+          ctx.fillStyle = `rgba(0, 0, 0, ${this.fade})`;
+          ctx.fillRect(0, 0, this.w, this.h);
+
+          const fs = Math.round(this.fontSize * this.dpr);
+          const colW = fs * 0.62;
+
+          // glow
+          ctx.shadowColor = "rgba(57,255,20,.35)";
+          ctx.shadowBlur = 8 * this.dpr;
+
+          // draw drops
+          ctx.fillStyle = "rgba(57,255,20,.92)";
+          for (let i = 0; i < this.columns; i++) {
+            const x = Math.floor(i * colW);
+            const y = Math.floor(this.drops[i] * fs);
+
+            // slightly randomize brightness
+            const bright = Math.random() < 0.06;
+            ctx.fillStyle = bright
+              ? "rgba(120,255,120,.96)"
+              : "rgba(57,255,20,.86)";
+
+            ctx.fillText(this.randomChar(), x, y);
+
+            if (!staticOnly) {
+              // move down; reset sometimes
+              const maxRows = Math.floor(this.h / fs);
+              const sp = this.speed + (i % 3 === 0 ? 0.2 : 0);
+              const step = (dt / 16.67) * sp;
+              this.drops[i] += step;
+
+              if (this.drops[i] > maxRows && Math.random() > 0.975) {
+                this.drops[i] = 0;
+              }
+            }
+          }
+
+          ctx.shadowBlur = 0;
+        }
+      }
+
+      const matrix = new MatrixRain($("#matrix"));
+
+      /* =========================
+      APP INIT
+    ========================== */
+      function initDossier() {
+        $("#caseBadge").textContent = `CASE-ID: ${makeCaseId()}`;
+
+        const fields = [
+          { k: "Name", v: CONFIG.name },
+          { k: "Faculty", v: CONFIG.faculty },
+          { k: "Direction", v: CONFIG.major },
+          { k: "Work", v: "HR — NO DATA", nodata: true },
+          { k: "Extra", v: CONFIG.dossierSkillLine },
+        ];
+
+        const dl = $("#dossierFields");
+        dl.innerHTML = "";
+
+        for (const f of fields) {
+          const row = document.createElement("div");
+          row.className = "field";
+          const dt = document.createElement("dt");
+          dt.textContent = f.k;
+          const dd = document.createElement("dd");
+          dd.textContent = f.v;
+          if (f.nodata) dd.classList.add("nodata");
+          row.appendChild(dt);
+          row.appendChild(dd);
+          dl.appendChild(row);
+        }
+
+        const chips = $("#chips");
+        chips.innerHTML = "";
+        const chipData = [
+          "CONF: LOW",
+          "SOURCE: OSINT-ish",
+          "STATUS: ACTIVE",
+          "TRACE: NONE",
+          "PROTO: TLS-ish",
+        ];
+        chipData.forEach((t) => {
+          const c = document.createElement("span");
+          c.className = "chip";
+          c.textContent = t;
+          chips.appendChild(c);
+        });
+      }
+
+      function initValentine() {
+        $("#valTitle").textContent = "Софія, з Днем Валентина 💜";
+        // show message with line breaks
+        $("#valText").innerHTML = CONFIG.valentineMessage
+          .split("\n")
+          .map((line) => line.replace(/</g, "&lt;").replace(/>/g, "&gt;"))
+          .join("<br>");
+        $("#valPatch").textContent = CONFIG.patch;
+      }
+
+      // Terminal input handling
+      const codeInput = $("#codeInput");
+      const enterBtn = $("#enterBtn");
+
+      function normalizeCode(s) {
+        return (s || "").trim().toUpperCase();
+      }
+
+      function checkAccess() {
+        const code = normalizeCode(codeInput.value);
+        if (!code) {
+          showToast("Введи код доступу.", "bad");
+          return;
+        }
+
+        logLine(`> ${code}`);
+        const ok = CONFIG.validCodes.includes(code);
+
+        if (!ok) {
+          logLine("ACCESS DENIED", "bad");
+          showToast("ACCESS DENIED", "bad");
+          codeInput.select();
+          return;
+        }
+
+        logLine("ACCESS GRANTED", "good");
+        showToast("ACCESS GRANTED", "ok");
+
+        // tiny delay for dramatic effect (lightweight)
+        setTimeout(() => setActive("dossier"), prefersReducedMotion ? 0 : 380);
+      }
+
+      function onKeydown(e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          checkAccess();
+        }
+      }
+
+      // Copy to clipboard with fallback
+      async function copyToClipboard(text) {
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch (_) {}
+        // fallback
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.top = "-9999px";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          return ok;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      /* =========================
+      WIRE EVENTS
+    ========================== */
+      $("#backToTerminalBtn").addEventListener("click", () => {
+        setActive("terminal");
+        showToast("Повернення в термінал.", "");
+      });
+
+      $("#nextToValentineBtn").addEventListener("click", () => {
+        setActive("valentine");
+        showToast("Payload завантажено.", "ok");
+      });
+
+      $("#backToDossierBtn").addEventListener("click", () => {
+        setActive("dossier");
+        showToast("Назад до досьє.", "");
+      });
+
+      $("#copyBtn").addEventListener("click", async () => {
+        const ok = await copyToClipboard(CONFIG.copyText);
+        if (ok) showToast("Скопійовано в буфер обміну ✅", "ok");
+        else showToast("Не вдалося скопіювати. Спробуй вручну.", "bad");
+      });
+
+      enterBtn.addEventListener("click", checkAccess);
+      codeInput.addEventListener("keydown", onKeydown);
+
+      // Ensure uppercase feel without fighting user: just display uppercase, keep value normalized on submit
+      codeInput.addEventListener("input", () => {
+        // soft normalization for nicer UX
+        const pos = codeInput.selectionStart;
+        codeInput.value = codeInput.value.toUpperCase();
+        try {
+          codeInput.setSelectionRange(pos, pos);
+        } catch (_) {}
+      });
+
+      // Pause animation when tab hidden
+      document.addEventListener(
+        "visibilitychange",
+        () => {
+          if (document.hidden) matrix.stop(true);
+          else if (!prefersReducedMotion && activeScreen === "terminal")
+            matrix.start();
+        },
+        { passive: true },
+      );
+
+      // Initial boot
+      bootTerminal();
+      initDossier();
+      initValentine();
+
+      // Start matrix (or static if reduced motion)
+      if (!prefersReducedMotion) {
+        matrix.start();
+      } else {
+        matrix.stop(true);
+        showToast("Режим зменшеного руху увімкнено.", "");
+      }
+
+      // Autofocus
+      setTimeout(() => codeInput.focus({ preventScroll: true }), 80);
+    </script>
+  </body>
+</html>
