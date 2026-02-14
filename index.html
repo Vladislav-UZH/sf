@@ -867,9 +867,6 @@
       </section>
     </div>
 
-    <!-- ✅ Background audio element (hidden) -->
-    <audio id="bgAudio" preload="auto" aria-hidden="true"></audio>
-
     <!-- Toast -->
     <div
       class="toast"
@@ -883,6 +880,9 @@
         ><span id="toastText">—</span>
       </div>
     </div>
+
+    <!-- ✅ Background music (no controls) -->
+    <audio id="bgm" preload="auto"></audio>
 
     <script>
       /* =========================
@@ -913,14 +913,15 @@
           "commit: 14-Feb",
         ].join("\n"),
 
-        /* ✅ Background music config (локальний файл) */
-        bgMusic: {
-          // поклади mp3 поруч з цим HTML і вкажи шлях:
-          // "./song.mp3" або "./assets/song.mp3"
+        /* ✅ MUSIC CONFIG (підстав свій локальний файл) */
+        music: {
+          enabled: true,
+          // приклади:
+          // "./music.mp3"
+          // "./assets/audio/lofi.mp3"
           src: "./sound.mp3",
-          volume: 0.14, // 0.0 .. 1.0 (не гучно)
+          volume: 0.3, // 30%
           loop: true,
-          autoplay: true, // пробує стартнути автоматично
         },
       };
 
@@ -932,13 +933,71 @@
         window.matchMedia &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-      const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+      function clamp01(n) {
+        n = Number(n);
+        return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+      }
 
       function makeCaseId() {
         // short, deterministic-looking id without crypto libs
         const a = Math.random().toString(16).slice(2, 6).toUpperCase();
         const b = Math.random().toString(16).slice(2, 6).toUpperCase();
         return `UA-${a}-${b}`;
+      }
+
+      /* =========================
+      MUSIC (autoplay-safe: starts after button click)
+    ========================== */
+      const bgm = $("#bgm");
+      let musicStarted = false;
+
+      function initMusic() {
+        if (!CONFIG.music?.enabled) return;
+        if (!CONFIG.music.src) return;
+
+        bgm.src = CONFIG.music.src;
+        bgm.volume = clamp01(CONFIG.music.volume ?? 0.3);
+        bgm.loop = CONFIG.music.loop !== false;
+        bgm.preload = "auto";
+
+        // iOS/Safari safety (не заважає іншим)
+        bgm.muted = false;
+
+        try {
+          bgm.load();
+        } catch (_) {}
+      }
+
+      async function startMusic() {
+        if (!CONFIG.music?.enabled) return;
+        if (!bgm.src) return;
+        if (musicStarted) return;
+
+        try {
+          const p = bgm.play();
+          if (p && typeof p.then === "function") await p;
+          musicStarted = true;
+        } catch (_) {
+          // autoplay policy blocked (повторимо на наступний клік)
+          musicStarted = false;
+        }
+      }
+
+      // щоб "точно грала": пробуємо стартувати на будь-якому натисканні кнопок
+      function armMusicOnButtons() {
+        const ids = [
+          "enterBtn",
+          "backToTerminalBtn",
+          "nextToValentineBtn",
+          "backToDossierBtn",
+          "copyBtn",
+        ];
+        ids.forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener("pointerdown", startMusic, { passive: true });
+          el.addEventListener("click", startMusic, { passive: true });
+        });
       }
 
       /* =========================
@@ -951,80 +1010,9 @@
         toastText.textContent = text;
         toast.classList.remove("ok", "bad", "show");
         if (type) toast.classList.add(type);
-        // next frame for reliable transition
         requestAnimationFrame(() => toast.classList.add("show"));
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => toast.classList.remove("show"), 2200);
-      }
-
-      /* =========================
-      ✅ BACKGROUND MUSIC
-      - Автозапуск (якщо браузер дозволить)
-      - Якщо заблоковано: увімкнеться на першій взаємодії (клік/тач/клавіша)
-    ========================== */
-      const bgAudio = $("#bgAudio");
-      let bgMusicTried = false;
-
-      function setupBackgroundMusic() {
-        const m = CONFIG.bgMusic;
-        if (!m || !m.src) return;
-
-        bgAudio.src = m.src;
-        bgAudio.loop = m.loop !== false;
-        bgAudio.volume = clamp01(m.volume ?? 0.14);
-        bgAudio.preload = "auto";
-
-        // пробуємо стартнути одразу (може бути заблоковано політикою autoplay)
-        if (m.autoplay) {
-          tryPlayBackgroundMusic("init");
-        }
-
-        // fallback: на першій взаємодії з сайтом
-        armFirstGestureUnlock();
-      }
-
-      async function tryPlayBackgroundMusic(reason = "") {
-        const m = CONFIG.bgMusic;
-        if (!m || !m.src || !m.autoplay) return;
-
-        try {
-          await bgAudio.play();
-        } catch (e) {
-          // autoplay часто блокується — це нормально
-          if (!bgMusicTried) {
-            showToast(
-              "Музика заблокована браузером — натисни будь-де, щоб увімкнути 🔊",
-            );
-          }
-        } finally {
-          bgMusicTried = true;
-        }
-      }
-
-      function armFirstGestureUnlock() {
-        const handler = () => {
-          tryPlayBackgroundMusic("gesture");
-          window.removeEventListener("pointerdown", handler);
-          window.removeEventListener("keydown", handler);
-          window.removeEventListener("touchstart", handler);
-        };
-
-        window.addEventListener("pointerdown", handler, { passive: true });
-        window.addEventListener("touchstart", handler, { passive: true });
-        window.addEventListener("keydown", handler);
-      }
-
-      function pauseBackgroundMusic() {
-        try {
-          if (!bgAudio.paused) bgAudio.pause();
-        } catch (_) {}
-      }
-
-      function resumeBackgroundMusicIfAllowed() {
-        const m = CONFIG.bgMusic;
-        if (!m || !m.autoplay) return;
-        // якщо вже стартувало раніше або користувач взаємодіяв — play спрацює
-        tryPlayBackgroundMusic("resume");
       }
 
       /* =========================
@@ -1046,7 +1034,6 @@
 
         activeScreen = screenName;
 
-        // canvas performance: run matrix only on terminal unless reduced motion
         if (!prefersReducedMotion) {
           if (screenName === "terminal") matrix.start();
           else matrix.stop(true);
@@ -1054,7 +1041,6 @@
           matrix.stop(true);
         }
 
-        // focus management
         if (screenName === "terminal") {
           setTimeout(() => $("#codeInput").focus({ preventScroll: true }), 60);
         } else if (screenName === "dossier") {
@@ -1076,7 +1062,6 @@
         div.className = `logline${cls ? " " + cls : ""}`;
         div.textContent = text;
         logEl.appendChild(div);
-        // keep it snappy and readable
         logEl.scrollTop = logEl.scrollHeight;
       }
 
@@ -1110,28 +1095,27 @@
           this.w = 0;
           this.h = 0;
 
-          this.fontSize = 14; // reasonable on mobile
+          this.fontSize = 14;
           this.columns = 0;
           this.drops = [];
           this.last = 0;
 
           this.chars =
             "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ#$%*+-";
-          this.fade = 0.08; // trail strength
-          this.speed = 1; // base speed
+          this.fade = 0.08;
+          this.speed = 1;
           this._onResize = () => this.resize();
         }
 
         resize() {
           const rect = this.canvas.getBoundingClientRect();
           const rawDpr = window.devicePixelRatio || 1;
-          this.dpr = Math.min(rawDpr, 2); // limit DPR for mobile perf
+          this.dpr = Math.min(rawDpr, 2);
           this.w = Math.floor(rect.width * this.dpr);
           this.h = Math.floor(rect.height * this.dpr);
           this.canvas.width = this.w;
           this.canvas.height = this.h;
 
-          // font size scales with dpr so visual size stays consistent
           const fs = Math.round(this.fontSize * this.dpr);
           this.ctx.font = `${fs}px ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace`;
           this.ctx.textBaseline = "top";
@@ -1141,7 +1125,6 @@
             .fill(0)
             .map(() => Math.floor(Math.random() * (this.h / fs)));
 
-          // draw a quick clear
           this.ctx.fillStyle = "rgba(0,0,0,1)";
           this.ctx.fillRect(0, 0, this.w, this.h);
         }
@@ -1161,7 +1144,6 @@
           cancelAnimationFrame(this.raf);
           window.removeEventListener("resize", this._onResize);
           if (drawStatic) {
-            // faint static frame to keep vibe without animation
             this.resize();
             this.drawFrame(16, true);
           }
@@ -1176,34 +1158,27 @@
           const now = performance.now();
           const dt = Math.min(48, now - this.last);
           this.last = now;
-
-          // throttle a bit on mobile (aim ~50fps)
           this.drawFrame(dt, false);
-
           this.raf = requestAnimationFrame(this.loop);
         };
 
         drawFrame(dt, staticOnly) {
           const ctx = this.ctx;
 
-          // trailing fade
           ctx.fillStyle = `rgba(0, 0, 0, ${this.fade})`;
           ctx.fillRect(0, 0, this.w, this.h);
 
           const fs = Math.round(this.fontSize * this.dpr);
           const colW = fs * 0.62;
 
-          // glow
           ctx.shadowColor = "rgba(57,255,20,.35)";
           ctx.shadowBlur = 8 * this.dpr;
 
-          // draw drops
           ctx.fillStyle = "rgba(57,255,20,.92)";
           for (let i = 0; i < this.columns; i++) {
             const x = Math.floor(i * colW);
             const y = Math.floor(this.drops[i] * fs);
 
-            // slightly randomize brightness
             const bright = Math.random() < 0.06;
             ctx.fillStyle = bright
               ? "rgba(120,255,120,.96)"
@@ -1212,7 +1187,6 @@
             ctx.fillText(this.randomChar(), x, y);
 
             if (!staticOnly) {
-              // move down; reset sometimes
               const maxRows = Math.floor(this.h / fs);
               const sp = this.speed + (i % 3 === 0 ? 0.2 : 0);
               const step = (dt / 16.67) * sp;
@@ -1279,7 +1253,6 @@
 
       function initValentine() {
         $("#valTitle").textContent = "Софія, з Днем Валентина 💜";
-        // show message with line breaks
         $("#valText").innerHTML = CONFIG.valentineMessage
           .split("\n")
           .map((line) => line.replace(/</g, "&lt;").replace(/>/g, "&gt;"))
@@ -1287,7 +1260,6 @@
         $("#valPatch").textContent = CONFIG.patch;
       }
 
-      // Terminal input handling
       const codeInput = $("#codeInput");
       const enterBtn = $("#enterBtn");
 
@@ -1296,6 +1268,9 @@
       }
 
       function checkAccess() {
+        // ✅ music starts on this button action (autoplay-safe)
+        startMusic();
+
         const code = normalizeCode(codeInput.value);
         if (!code) {
           showToast("Введи код доступу.", "bad");
@@ -1315,18 +1290,18 @@
         logLine("ACCESS GRANTED", "good");
         showToast("ACCESS GRANTED", "ok");
 
-        // tiny delay for dramatic effect (lightweight)
         setTimeout(() => setActive("dossier"), prefersReducedMotion ? 0 : 380);
       }
 
       function onKeydown(e) {
         if (e.key === "Enter") {
           e.preventDefault();
+          // ✅ теж пробуємо стартувати, якщо користувач натиснув Enter з клави
+          startMusic();
           checkAccess();
         }
       }
 
-      // Copy to clipboard with fallback
       async function copyToClipboard(text) {
         try {
           if (navigator.clipboard && window.isSecureContext) {
@@ -1334,7 +1309,6 @@
             return true;
           }
         } catch (_) {}
-        // fallback
         try {
           const ta = document.createElement("textarea");
           ta.value = text;
@@ -1356,21 +1330,25 @@
       WIRE EVENTS
     ========================== */
       $("#backToTerminalBtn").addEventListener("click", () => {
+        startMusic();
         setActive("terminal");
         showToast("Повернення в термінал.", "");
       });
 
       $("#nextToValentineBtn").addEventListener("click", () => {
+        startMusic();
         setActive("valentine");
         showToast("Payload завантажено.", "ok");
       });
 
       $("#backToDossierBtn").addEventListener("click", () => {
+        startMusic();
         setActive("dossier");
         showToast("Назад до досьє.", "");
       });
 
       $("#copyBtn").addEventListener("click", async () => {
+        startMusic();
         const ok = await copyToClipboard(CONFIG.copyText);
         if (ok) showToast("Скопійовано в буфер обміну ✅", "ok");
         else showToast("Не вдалося скопіювати. Спробуй вручну.", "bad");
@@ -1379,9 +1357,7 @@
       enterBtn.addEventListener("click", checkAccess);
       codeInput.addEventListener("keydown", onKeydown);
 
-      // Ensure uppercase feel without fighting user: just display uppercase, keep value normalized on submit
       codeInput.addEventListener("input", () => {
-        // soft normalization for nicer UX
         const pos = codeInput.selectionStart;
         codeInput.value = codeInput.value.toUpperCase();
         try {
@@ -1389,17 +1365,24 @@
         } catch (_) {}
       });
 
-      // Pause animation and music when tab hidden
+      // Pause animation + music when tab hidden
       document.addEventListener(
         "visibilitychange",
         () => {
           if (document.hidden) {
             matrix.stop(true);
-            pauseBackgroundMusic();
+            if (musicStarted) {
+              try {
+                bgm.pause();
+              } catch (_) {}
+            }
           } else {
             if (!prefersReducedMotion && activeScreen === "terminal")
               matrix.start();
-            resumeBackgroundMusicIfAllowed();
+            // якщо музика вже стартувала — пробуємо відновити
+            if (musicStarted) {
+              bgm.play().catch(() => {});
+            }
           }
         },
         { passive: true },
@@ -1410,10 +1393,10 @@
       initDossier();
       initValentine();
 
-      // ✅ Init background music
-      setupBackgroundMusic();
+      // ✅ init music + arm on buttons
+      initMusic();
+      armMusicOnButtons();
 
-      // Start matrix (or static if reduced motion)
       if (!prefersReducedMotion) {
         matrix.start();
       } else {
@@ -1421,7 +1404,6 @@
         showToast("Режим зменшеного руху увімкнено.", "");
       }
 
-      // Autofocus
       setTimeout(() => codeInput.focus({ preventScroll: true }), 80);
     </script>
   </body>
