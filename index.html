@@ -867,6 +867,9 @@
       </section>
     </div>
 
+    <!-- ✅ Background audio element (hidden) -->
+    <audio id="bgAudio" preload="auto" aria-hidden="true"></audio>
+
     <!-- Toast -->
     <div
       class="toast"
@@ -909,6 +912,16 @@
           '- disable_mode("DRAMA")',
           "commit: 14-Feb",
         ].join("\n"),
+
+        /* ✅ Background music config (локальний файл) */
+        bgMusic: {
+          // поклади mp3 поруч з цим HTML і вкажи шлях:
+          // "./song.mp3" або "./assets/song.mp3"
+          src: "./sound.mp3",
+          volume: 0.14, // 0.0 .. 1.0 (не гучно)
+          loop: true,
+          autoplay: true, // пробує стартнути автоматично
+        },
       };
 
       /* =========================
@@ -918,6 +931,8 @@
       const prefersReducedMotion =
         window.matchMedia &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 
       function makeCaseId() {
         // short, deterministic-looking id without crypto libs
@@ -940,6 +955,76 @@
         requestAnimationFrame(() => toast.classList.add("show"));
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => toast.classList.remove("show"), 2200);
+      }
+
+      /* =========================
+      ✅ BACKGROUND MUSIC
+      - Автозапуск (якщо браузер дозволить)
+      - Якщо заблоковано: увімкнеться на першій взаємодії (клік/тач/клавіша)
+    ========================== */
+      const bgAudio = $("#bgAudio");
+      let bgMusicTried = false;
+
+      function setupBackgroundMusic() {
+        const m = CONFIG.bgMusic;
+        if (!m || !m.src) return;
+
+        bgAudio.src = m.src;
+        bgAudio.loop = m.loop !== false;
+        bgAudio.volume = clamp01(m.volume ?? 0.14);
+        bgAudio.preload = "auto";
+
+        // пробуємо стартнути одразу (може бути заблоковано політикою autoplay)
+        if (m.autoplay) {
+          tryPlayBackgroundMusic("init");
+        }
+
+        // fallback: на першій взаємодії з сайтом
+        armFirstGestureUnlock();
+      }
+
+      async function tryPlayBackgroundMusic(reason = "") {
+        const m = CONFIG.bgMusic;
+        if (!m || !m.src || !m.autoplay) return;
+
+        try {
+          await bgAudio.play();
+        } catch (e) {
+          // autoplay часто блокується — це нормально
+          if (!bgMusicTried) {
+            showToast(
+              "Музика заблокована браузером — натисни будь-де, щоб увімкнути 🔊",
+            );
+          }
+        } finally {
+          bgMusicTried = true;
+        }
+      }
+
+      function armFirstGestureUnlock() {
+        const handler = () => {
+          tryPlayBackgroundMusic("gesture");
+          window.removeEventListener("pointerdown", handler);
+          window.removeEventListener("keydown", handler);
+          window.removeEventListener("touchstart", handler);
+        };
+
+        window.addEventListener("pointerdown", handler, { passive: true });
+        window.addEventListener("touchstart", handler, { passive: true });
+        window.addEventListener("keydown", handler);
+      }
+
+      function pauseBackgroundMusic() {
+        try {
+          if (!bgAudio.paused) bgAudio.pause();
+        } catch (_) {}
+      }
+
+      function resumeBackgroundMusicIfAllowed() {
+        const m = CONFIG.bgMusic;
+        if (!m || !m.autoplay) return;
+        // якщо вже стартувало раніше або користувач взаємодіяв — play спрацює
+        tryPlayBackgroundMusic("resume");
       }
 
       /* =========================
@@ -1304,13 +1389,18 @@
         } catch (_) {}
       });
 
-      // Pause animation when tab hidden
+      // Pause animation and music when tab hidden
       document.addEventListener(
         "visibilitychange",
         () => {
-          if (document.hidden) matrix.stop(true);
-          else if (!prefersReducedMotion && activeScreen === "terminal")
-            matrix.start();
+          if (document.hidden) {
+            matrix.stop(true);
+            pauseBackgroundMusic();
+          } else {
+            if (!prefersReducedMotion && activeScreen === "terminal")
+              matrix.start();
+            resumeBackgroundMusicIfAllowed();
+          }
         },
         { passive: true },
       );
@@ -1319,6 +1409,9 @@
       bootTerminal();
       initDossier();
       initValentine();
+
+      // ✅ Init background music
+      setupBackgroundMusic();
 
       // Start matrix (or static if reduced motion)
       if (!prefersReducedMotion) {
